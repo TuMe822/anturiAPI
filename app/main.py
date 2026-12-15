@@ -1,10 +1,14 @@
 # AnturiAPI:n pääsovellusmoduuli
-from fastapi import FastAPI
+from fastapi import FastAPI # FastAPI-sovelluskehys käyttöön
+from app.database import init_database # Tietokannan alustamisfunktio 
+
+# Tietokannan alustaminen sovelluksen käynnistyessä
+init_database()
 
 # FastAPI-sovelluksen luonti ja reitit
 app = FastAPI(title="AnturiAPI")
 
-# Juuri-reitti
+# Juuri-reitti sovelluksen tilan tarkistamiseen 
 @app.get("/")
 def read_root():
     return {
