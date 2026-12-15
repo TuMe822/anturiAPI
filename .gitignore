@@ -1,0 +1,21 @@
+# Pythonin virtuaaliympäristö
+.venv/
+
+# Pythonin välimuisti
+__pycache__/
+*.pyc
+
+# Testien välimuisti
+.pytest_cache/
+
+# Paikallinen tietokanta
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Ympäristömuuttujat
+.env
+
+# Paikalliset editorin asetukset
+.vscode/
