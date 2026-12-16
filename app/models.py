@@ -19,3 +19,7 @@ class BlockSensorResponse(BaseModel): # Malli lohkoon kuuluvan anturin tietojen 
     status: str
     temperature: float | None
     timestamp: str | None
+
+ # Anturin lohkon muuttamisen tietomalli
+class SensorBlockUpdate(BaseModel):
+    block_name: str

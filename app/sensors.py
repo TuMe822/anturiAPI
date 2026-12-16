@@ -1,7 +1,7 @@
 # Anturi-reitit ja niiden käsittelijät FastAPI-sovelluksessa (Sensor-taulu)
-from fastapi import APIRouter, HTTPException
-from app.database import get_connection
-from app.models import SensorCreate, SensorResponse
+from fastapi import APIRouter, HTTPException # FastAPI:n reititin ja poikkeusten käsittely käyttöön
+from app.database import get_connection # Tietokantayhteyden hakemiseen käytettävä funktio
+from app.models import SensorCreate, SensorResponse, SensorBlockUpdate # Mallit anturin luomiseen, tietojen palauttamiseen ja lohkon päivittämiseen
 
 # Anturien reititin ja sen käsittelijätFastAPI-sovelluksessa
 router = APIRouter(prefix="/sensors", tags=["Sensors"])
@@ -124,3 +124,73 @@ def get_sensor(sensor_id: int): # Hakee anturin ID:n perusteella
 
     finally:
         connection.close() # Suljetaan tietokantayhteys lopuksi
+
+# Reitti anturin siirräminen toiseen lohkoon
+@router.patch("/{sensor_id}/block", response_model=SensorResponse)
+def update_sensor_block(sensor_id: int, data: SensorBlockUpdate):
+
+    # Tarkistetaan uuden lohkon nimi
+    block_name = data.block_name.strip()
+
+    if not block_name:
+        raise HTTPException(status_code=400, detail="Invalid block name")
+
+    # Avataan tietokantayhteys
+    connection = get_connection()
+
+    try:
+        # Aloitetaan kirjoitustransaktio
+        connection.execute("BEGIN IMMEDIATE")
+
+        # Haetaan anturin nykyiset tiedot tietokannasta
+        sensor = connection.execute( 
+            "SELECT block_id, status FROM sensors WHERE id = ?",
+            (sensor_id,)
+        ).fetchone()
+
+        if sensor is None: # Jos anturia ei löydy, palautetaan 404
+            raise HTTPException(status_code=404, detail="Sensor not found")
+
+        old_block_id = sensor["block_id"] # Tallennetaan anturin nykyinen lohkon tunniste myöhempää tarkistusta varten
+
+        # Luodaan uusi lohko tarvittaessa
+        connection.execute(
+            "INSERT OR IGNORE INTO blocks (name) VALUES (?)",
+            (block_name,) # Parametri uuden lohkon nimen lisäämiseen tietokantaan
+        )
+
+        # Haetaan uuden lohkon tunniste
+        block = connection.execute( 
+            "SELECT id FROM blocks WHERE name = ?",
+            (block_name,) # Parametri haettavan lohkon nimen perusteella
+        ).fetchone() # Haetaan ensimmäinen rivi tuloksista, joka sisältää uuden lohkon tunnisteen
+
+        # Päivitetään anturin lohko
+        connection.execute(
+            "UPDATE sensors SET block_id = ? WHERE id = ?",
+            (block["id"], sensor_id) # Parametrit anturin lohkon päivittämiseen tietokantaan
+        )
+
+        # Tarkistetaan vanhan lohkon anturien lukumäärä
+        count = connection.execute(
+            "SELECT COUNT(*) FROM sensors WHERE block_id = ?",
+            (old_block_id,)
+        ).fetchone()[0] # Haetaan vanhan lohkon anturien lukumäärä
+
+        # Poistetaan vanha lohko, jos se jäi tyhjäksi
+        if count == 0: # Jos vanhassa lohkossa ei ole enää antureita, poistetaan se tietokannasta
+            connection.execute( # Poistetaan vanha lohko tietokannasta, jos se on tyhjä
+                "DELETE FROM blocks WHERE id = ?",
+                (old_block_id,) # Parametri poistettavan lohkon tunniste
+            )
+
+        connection.commit() # Tallennetaan muutokset tietokantaan
+
+        return { # Palautetaan päivitetyn anturin tiedot
+            "id": sensor_id, # Päivitetyn anturin tunniste
+            "block": block_name, # Päivitetyn anturin lohkon nimi
+            "status": sensor["status"] # Päivitetyn anturin tila
+        }
+
+    finally: # Suljetaan tietokantayhteys riippumatta siitä, onnistuiko päivitys vai ei
+        connection.close()
