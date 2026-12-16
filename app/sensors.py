@@ -95,3 +95,32 @@ def list_sensors(status: str | None = None): # Listaa kaikki anturit tai suodatt
 
     finally:
         connection.close() # Suljetaan tietokantayhteys lopuksi 
+
+# Reitti yksittäisen anturin hakemiseksi ID:n perusteella
+@router.get("/{sensor_id}", response_model=SensorResponse) # Reitti yksittäisen anturin hakemiseksi ID:n perusteella
+def get_sensor(sensor_id: int): # Hakee anturin ID:n perusteella
+
+    # Avataan tietokantayhteys
+    connection = get_connection() # Haetaan tietokantayhteys
+    
+    try:
+
+        # Suoritetaan SQL-kysely anturin ja lohkon tietojen hakemiseksi ID:n perusteella
+        row = connection.execute(
+            """
+            SELECT sensors.id, blocks.name AS block, sensors.status
+            FROM sensors
+            JOIN blocks ON sensors.block_id = blocks.id
+            WHERE sensors.id = ?
+            """,
+            (sensor_id,)
+        ).fetchone() # Haetaan ensimmäinen tulos
+
+        # Tarkistetaan, löytyikö anturi tietokannasta
+        if row is None: # Jos anturia ei löydy, palautetaan 404
+            raise HTTPException(status_code=404, detail="Sensor not found")
+
+        return dict(row) # Palautetaan haettu anturi vastauksena
+
+    finally:
+        connection.close() # Suljetaan tietokantayhteys lopuksi
