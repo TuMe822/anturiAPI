@@ -2,6 +2,7 @@
 from fastapi import FastAPI # FastAPI-sovelluskehys käyttöön
 from app.database import init_database # Tietokannan alustamisfunktio 
 from app.sensors import router as sensors_router # Anturien reititin käyttöön
+from app.blocks import router as blocks_router # Lohkojen reititin käyttöön
 
 # Tietokannan alustaminen sovelluksen käynnistyessä
 init_database()
@@ -11,6 +12,7 @@ app = FastAPI(title="AnturiAPI")
 
 # Reitit FastAPI-sovellukseen
 app.include_router(sensors_router) 
+app.include_router(blocks_router)
 
 # Juuri-reitti sovelluksen tilan tarkistamiseen 
 @app.get("/")
