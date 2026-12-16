@@ -60,3 +60,38 @@ def create_sensor(sensor: SensorCreate): # Luo uuden anturin tietokantaan
 
     finally:
         connection.close() # Suljetaan tietokantayhteys lopuksi
+
+# Reitti anturien listaamiseen ja suodattamiseen 
+@router.get("", response_model=list[SensorResponse]) # Reitti anturien listaamiseen ja suodattamiseen tilan perusteella
+def list_sensors(status: str | None = None): # Listaa kaikki anturit tai suodattaa ne tilan perusteella
+
+    # Tarkistetaan mahdollinen toimintatilan suodatin
+    if status is not None and status not in ["normal", "error"]:
+        raise HTTPException(status_code=400, detail="Invalid sensor status")
+
+    # Avataan tietokantayhteys
+    connection = get_connection() # Haetaan tietokantayhteys
+    try:
+
+        # Muodostetaan SQL-kysely anturien ja lohkojen tietojen hakemiseksi
+        query = """
+            SELECT sensors.id, blocks.name AS block, sensors.status
+            FROM sensors
+            JOIN blocks ON sensors.block_id = blocks.id
+        """
+
+        # Suodatetaan anturit tarvittaessa toimintatilan perusteella
+        if status is not None: # Jos toimintatilan suodatin on asetettu, lisätään se SQL-kyselyyn
+            query += " WHERE sensors.status = ?" # Lisätään suodatus SQL-kyselyyn toimintatilan perusteella
+            rows = connection.execute(query, (status,)).fetchall() # Suoritetaan SQL-kysely ja haetaan kaikki rivit suodatetulla tilalla
+        else: # Jos toimintatilan suodinta ei ole asetettu, haetaan kaikki anturit
+            rows = connection.execute(query).fetchall() # Suoritetaan SQL-kysely ja haetaan kaikki rivit ilman suodatusta
+
+        # Muodostetaan lista antureista vastauksena
+        sensors = []
+        for row in rows: # Käydään läpi kaikki haetut rivit
+            sensors.append(dict(row)) # Lisätään haettu rivi anturilistaan
+        return sensors # Palautetaan muodostettu anturilista vastauksena
+
+    finally:
+        connection.close() # Suljetaan tietokantayhteys lopuksi 
