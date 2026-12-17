@@ -1,7 +1,8 @@
 # Anturi-reitit ja niiden käsittelijät FastAPI-sovelluksessa (Sensor-taulu)
 from fastapi import APIRouter, HTTPException # FastAPI:n reititin ja poikkeusten käsittely käyttöön
 from app.database import get_connection # Tietokantayhteyden hakemiseen käytettävä funktio
-from app.models import SensorCreate, SensorResponse, SensorBlockUpdate # Mallit anturin luomiseen, tietojen palauttamiseen ja lohkon päivittämiseen
+from app.models import SensorCreate, SensorResponse, SensorBlockUpdate, SensorStatusUpdate # Mallit anturin luomiseen, tietojen palauttamiseen, lohkon päivittämiseen ja anturin tilan muuttamiseen
+from datetime import datetime, timezone # Käytetään UTC-aikaleiman muodostamiseen
 
 # Anturien reititin ja sen käsittelijätFastAPI-sovelluksessa
 router = APIRouter(prefix="/sensors", tags=["Sensors"])
@@ -193,4 +194,68 @@ def update_sensor_block(sensor_id: int, data: SensorBlockUpdate):
         }
 
     finally: # Suljetaan tietokantayhteys riippumatta siitä, onnistuiko päivitys vai ei
+        connection.close()
+
+        # Reitti anturin toimintatilan muuttamiseen
+@router.patch("/{sensor_id}/status", response_model=SensorResponse)
+def update_sensor_status(sensor_id: int, data: SensorStatusUpdate):
+
+    # Tarkistetaan, että toimintatila on sallittu
+    if data.status not in ["normal", "error"]:
+        raise HTTPException(status_code=400, detail="Invalid sensor status")
+
+    # Avataan tietokantayhteys
+    connection = get_connection()
+
+    try:
+        # Aloitetaan kirjoitustransaktio
+        connection.execute("BEGIN IMMEDIATE")
+
+        # Haetaan anturin nykyiset tiedot
+        sensor = connection.execute(
+            """
+            SELECT sensors.id, blocks.name AS block, sensors.status
+            FROM sensors
+            JOIN blocks ON sensors.block_id = blocks.id
+            WHERE sensors.id = ?
+            """,
+            (sensor_id,)
+        ).fetchone()
+
+        # Tarkistetaan anturin olemassaolo
+        if sensor is None:
+            raise HTTPException(status_code=404, detail="Sensor not found")
+
+        # Päivitetään tila vain, jos se muuttuu
+        if sensor["status"] != data.status:
+
+            # Muodostetaan tilamuutoksen UTC-aikaleima
+            timestamp = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+            # Päivitetään anturin toimintatila
+            connection.execute(
+                "UPDATE sensors SET status = ? WHERE id = ?",
+                (data.status, sensor_id)
+            )
+
+            # Tallennetaan tilamuutos historiaan
+            connection.execute(
+                """
+                INSERT INTO status_history (sensor_id, status, timestamp)
+                VALUES (?, ?, ?)
+                """,
+                (sensor_id, data.status, timestamp)
+            )
+
+        # Tallennetaan muutokset tietokantaan
+        connection.commit()
+
+        # Palautetaan anturin päivitetyt tiedot
+        return {
+            "id": sensor_id,
+            "block": sensor["block"],
+            "status": data.status
+        }
+
+    finally:
         connection.close()

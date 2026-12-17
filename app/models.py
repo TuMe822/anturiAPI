@@ -59,3 +59,7 @@ class MeasurementResponse(BaseModel):
     sensor_id: int
     temperature: float
     timestamp: str
+
+# Anturin toimintatilan muuttamisen tietomalli
+class SensorStatusUpdate(BaseModel):
+    status: str # Anturin uusi toimintatila (esim. "normal" tai "error")
