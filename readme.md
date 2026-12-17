@@ -55,7 +55,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 3000
 
 Sovellus on nyt käytettävissä osoitteessa:
 
-http://localhost:3000
+<http://localhost:3000>
 
 SQLite-tietokanta ja tarvittavat taulut luodaan automaattisesti sovelluksen käynnistyessä. Erillistä tietokantaohjelmistoa ei tarvitse asentaa.
 
@@ -65,7 +65,7 @@ Sovelluksen voi pysäyttää painamalla terminaalissa Ctrl + C.
 
 Rajapintaa on helpointa käyttää ja testata Swaggerin kautta:
 
-http://localhost:3000/docs
+<http://localhost:3000/docs>
 
 Valitse haluamasi toiminto, paina **Try it out**, syötä tarvittavat tiedot ja paina **Execute**.
 
