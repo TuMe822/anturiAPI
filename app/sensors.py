@@ -259,3 +259,13 @@ def update_sensor_status(sensor_id: int, data: SensorStatusUpdate):
 
     finally:
         connection.close()
+
+# Reitti anturin virheilmoituksen vastaanottamiseen
+@router.post("/{sensor_id}/error", response_model=SensorResponse)
+def report_sensor_error(sensor_id: int):
+
+    # Muodostetaan virhetilan tietomalli
+    data = SensorStatusUpdate(status="error")
+
+    # Hyödynnetään olemassa olevaa tilanmuutosfunktiota
+    return update_sensor_status(sensor_id, data)
