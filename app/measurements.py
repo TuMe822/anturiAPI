@@ -61,3 +61,31 @@ def create_measurement(sensor_id: int, data: MeasurementCreate):
 
     finally:
         connection.close() # Suljetaan tietokantayhteys lopuksi
+
+# Reitti yksittäisen mittauksen poistamiseen
+@router.delete("/measurements/{measurement_id}", status_code=204) 
+def delete_measurement(measurement_id: int): # Poistaa yksittäisen mittauksen tunnisteen perusteella
+
+    # Avataan tietokantayhteys
+    connection = get_connection()
+
+    try:
+
+        # Poistetaan mittaus tunnisteen perusteella
+        cursor = connection.execute( # Suoritetaan SQL-kysely mittauksen poistamiseksi tunnisteen perusteella
+            "DELETE FROM measurements WHERE id = ?",
+            (measurement_id,)
+        )
+
+        # Tarkistetaan, poistettiinko mittaus
+        if cursor.rowcount == 0: # Jos mittausta ei löytynyt, heitetään poikkeus
+            raise HTTPException( # Heitetään poikkeus, jos mittausta ei löytynyt
+                status_code=404, # HTTP-tilakoodi, kun mittausta ei löydy
+                detail="Measurement not found"
+            )
+
+        # Tallennetaan muutos tietokantaan
+        connection.commit()
+
+    finally:
+        connection.close() # Suljetaan tietokantayhteys lopuksi
