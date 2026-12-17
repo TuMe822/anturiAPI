@@ -63,3 +63,10 @@ class MeasurementResponse(BaseModel):
 # Anturin toimintatilan muuttamisen tietomalli
 class SensorStatusUpdate(BaseModel):
     status: str # Anturin uusi toimintatila (esim. "normal" tai "error")
+
+# Anturin tilahistorian vastausmalli
+class StatusHistoryResponse(BaseModel):
+    id: int
+    sensor_id: int
+    status: str
+    timestamp: str

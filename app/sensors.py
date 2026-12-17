@@ -1,7 +1,7 @@
 # Anturi-reitit ja niiden käsittelijät FastAPI-sovelluksessa (Sensor-taulu)
 from fastapi import APIRouter, HTTPException # FastAPI:n reititin ja poikkeusten käsittely käyttöön
 from app.database import get_connection # Tietokantayhteyden hakemiseen käytettävä funktio
-from app.models import SensorCreate, SensorResponse, SensorBlockUpdate, SensorStatusUpdate # Mallit anturin luomiseen, tietojen palauttamiseen, lohkon päivittämiseen ja anturin tilan muuttamiseen
+from app.models import SensorCreate, SensorResponse, SensorBlockUpdate, SensorStatusUpdate, StatusHistoryResponse # Mallit anturin luomiseen, tietojen palauttamiseen, lohkon päivittämiseen, anturin tilan muuttamiseen ja tilahistorian palauttamiseen
 from datetime import datetime, timezone # Käytetään UTC-aikaleiman muodostamiseen
 
 # Anturien reititin ja sen käsittelijätFastAPI-sovelluksessa
@@ -269,3 +269,42 @@ def report_sensor_error(sensor_id: int):
 
     # Hyödynnetään olemassa olevaa tilanmuutosfunktiota
     return update_sensor_status(sensor_id, data)
+
+# Reitti anturin tilahistorian hakemiseen
+@router.get("/{sensor_id}/status-history", response_model=list[StatusHistoryResponse])
+def get_status_history(sensor_id: int): # Hakee anturin tilahistorian tietokannasta ja palauttaa sen listana
+
+    # Avataan tietokantayhteys
+    connection = get_connection()
+
+    try:
+        # Tarkistetaan anturin olemassaolo
+        sensor = connection.execute(
+            "SELECT id FROM sensors WHERE id = ?",
+            (sensor_id,)
+        ).fetchone()
+
+        if sensor is None:
+            raise HTTPException(status_code=404, detail="Sensor not found")
+
+        # Haetaan anturin kaikki tilamuutokset
+        rows = connection.execute(
+            """
+            SELECT id, sensor_id, status, timestamp
+            FROM status_history
+            WHERE sensor_id = ?
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (sensor_id,)
+        ).fetchall()
+
+        # Muodostetaan tilahistorialista
+        history = []
+
+        for row in rows: # Käydään läpi kaikki haetut tilamuutokset ja lisätään ne historialogiin
+            history.append(dict(row)) # Lisätään rivi historialogiin
+
+        return history
+
+    finally:
+        connection.close() # Suljetaan tietokantayhteys
