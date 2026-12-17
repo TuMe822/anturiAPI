@@ -70,3 +70,10 @@ class StatusHistoryResponse(BaseModel):
     sensor_id: int
     status: str
     timestamp: str
+
+# Yksittäisen anturin tiedot mittaushistorioineen
+class SensorDetailResponse(BaseModel):
+    id: int
+    block: str
+    status: str
+    measurements: list[MeasurementResponse]

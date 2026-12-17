@@ -3,12 +3,13 @@ from fastapi import APIRouter, HTTPException # FastAPI:n reititin ja poikkeusten
 from app.database import get_connection # Tietokantayhteyden hakemiseen käytettävä funktio
 from app.models import SensorCreate, SensorResponse, SensorBlockUpdate, SensorStatusUpdate, StatusHistoryResponse # Mallit anturin luomiseen, tietojen palauttamiseen, lohkon päivittämiseen, anturin tilan muuttamiseen ja tilahistorian palauttamiseen
 from datetime import datetime, timezone # Käytetään UTC-aikaleiman muodostamiseen
+from app.models import SensorDetailResponse # Malli yksittäisen anturin tietojen palauttamiseen mittaushistorioineen
 
 # Anturien reititin ja sen käsittelijätFastAPI-sovelluksessa
 router = APIRouter(prefix="/sensors", tags=["Sensors"])
 
 # Reitti uuden anturin luomiseen tietokantaan
-@router.post("", response_model=SensorResponse, status_code=201) 
+@router.post("", response_model=SensorResponse, status_code=201)
 def create_sensor(sensor: SensorCreate): # Luo uuden anturin tietokantaan
 
     # Tarkistetaan syötetyt tiedot
@@ -97,17 +98,52 @@ def list_sensors(status: str | None = None): # Listaa kaikki anturit tai suodatt
     finally:
         connection.close() # Suljetaan tietokantayhteys lopuksi 
 
-# Reitti yksittäisen anturin hakemiseksi ID:n perusteella
-@router.get("/{sensor_id}", response_model=SensorResponse) # Reitti yksittäisen anturin hakemiseksi ID:n perusteella
-def get_sensor(sensor_id: int): # Hakee anturin ID:n perusteella
+# Reitti yksittäisen anturin ja sen mittaushistorian hakemiseen
+@router.get("/{sensor_id}", response_model=SensorDetailResponse)
+def get_sensor(
+    sensor_id: int, start: datetime | None = None, end: datetime | None = None ): # Hakee yksittäisen anturin tiedot ja mittaushistorian aikavälillä, jos se on annettu
+
+    # Tarkistetaan, että aikavälin molemmat rajat on annettu
+    if (start is None) != (end is None): # Jos vain toinen aikaraja on annettu, heitetään poikkeus
+        raise HTTPException(
+            status_code=400,
+            detail="Provide both start and end"
+        )
+
+    # Tarkistetaan mahdollinen aikaväli
+    if start is not None and end is not None:
+
+        # Aikaleimojen pitää sisältää aikavyöhyke
+        if start.utcoffset() is None or end.utcoffset() is None: # Jos jommankumman aikaleiman aikavyöhyke puuttuu, heitetään poikkeus
+            raise HTTPException(
+                status_code=400,
+                detail="Timestamps must include a timezone"
+            )
+
+        # Aloitusaika ei saa olla lopetusajan jälkeen
+        if start > end: # Jos aloitusaika on lopetusaikaa myöhemmin, heitetään poikkeus
+            raise HTTPException(
+                status_code=400,
+                detail="Start must not be after end"
+            )
+
+        # Muunnetaan aikarajat tietokannan käyttämään UTC-muotoon
+        start_text = start.astimezone(timezone.utc).isoformat(
+            timespec="microseconds"
+        )
+        end_text = end.astimezone(timezone.utc).isoformat(
+            timespec="microseconds"
+        )
 
     # Avataan tietokantayhteys
-    connection = get_connection() # Haetaan tietokantayhteys
-    
-    try:
+    connection = get_connection()
 
-        # Suoritetaan SQL-kysely anturin ja lohkon tietojen hakemiseksi ID:n perusteella
-        row = connection.execute(
+    try:
+        # Aloitetaan lukutransaktio
+        connection.execute("BEGIN")
+
+        # Haetaan anturin perustiedot
+        sensor = connection.execute(
             """
             SELECT sensors.id, blocks.name AS block, sensors.status
             FROM sensors
@@ -115,85 +151,59 @@ def get_sensor(sensor_id: int): # Hakee anturin ID:n perusteella
             WHERE sensors.id = ?
             """,
             (sensor_id,)
-        ).fetchone() # Haetaan ensimmäinen tulos
-
-        # Tarkistetaan, löytyikö anturi tietokannasta
-        if row is None: # Jos anturia ei löydy, palautetaan 404
-            raise HTTPException(status_code=404, detail="Sensor not found")
-
-        return dict(row) # Palautetaan haettu anturi vastauksena
-
-    finally:
-        connection.close() # Suljetaan tietokantayhteys lopuksi
-
-# Reitti anturin siirräminen toiseen lohkoon
-@router.patch("/{sensor_id}/block", response_model=SensorResponse)
-def update_sensor_block(sensor_id: int, data: SensorBlockUpdate):
-
-    # Tarkistetaan uuden lohkon nimi
-    block_name = data.block_name.strip()
-
-    if not block_name:
-        raise HTTPException(status_code=400, detail="Invalid block name")
-
-    # Avataan tietokantayhteys
-    connection = get_connection()
-
-    try:
-        # Aloitetaan kirjoitustransaktio
-        connection.execute("BEGIN IMMEDIATE")
-
-        # Haetaan anturin nykyiset tiedot tietokannasta
-        sensor = connection.execute( 
-            "SELECT block_id, status FROM sensors WHERE id = ?",
-            (sensor_id,)
         ).fetchone()
 
-        if sensor is None: # Jos anturia ei löydy, palautetaan 404
-            raise HTTPException(status_code=404, detail="Sensor not found")
-
-        old_block_id = sensor["block_id"] # Tallennetaan anturin nykyinen lohkon tunniste myöhempää tarkistusta varten
-
-        # Luodaan uusi lohko tarvittaessa
-        connection.execute(
-            "INSERT OR IGNORE INTO blocks (name) VALUES (?)",
-            (block_name,) # Parametri uuden lohkon nimen lisäämiseen tietokantaan
-        )
-
-        # Haetaan uuden lohkon tunniste
-        block = connection.execute( 
-            "SELECT id FROM blocks WHERE name = ?",
-            (block_name,) # Parametri haettavan lohkon nimen perusteella
-        ).fetchone() # Haetaan ensimmäinen rivi tuloksista, joka sisältää uuden lohkon tunnisteen
-
-        # Päivitetään anturin lohko
-        connection.execute(
-            "UPDATE sensors SET block_id = ? WHERE id = ?",
-            (block["id"], sensor_id) # Parametrit anturin lohkon päivittämiseen tietokantaan
-        )
-
-        # Tarkistetaan vanhan lohkon anturien lukumäärä
-        count = connection.execute(
-            "SELECT COUNT(*) FROM sensors WHERE block_id = ?",
-            (old_block_id,)
-        ).fetchone()[0] # Haetaan vanhan lohkon anturien lukumäärä
-
-        # Poistetaan vanha lohko, jos se jäi tyhjäksi
-        if count == 0: # Jos vanhassa lohkossa ei ole enää antureita, poistetaan se tietokannasta
-            connection.execute( # Poistetaan vanha lohko tietokannasta, jos se on tyhjä
-                "DELETE FROM blocks WHERE id = ?",
-                (old_block_id,) # Parametri poistettavan lohkon tunniste
+        # Tarkistetaan anturin olemassaolo
+        if sensor is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Sensor not found"
             )
 
-        connection.commit() # Tallennetaan muutokset tietokantaan
+        # Haetaan mittaukset annetulta aikaväliltä
+        if start is not None and end is not None:
 
-        return { # Palautetaan päivitetyn anturin tiedot
-            "id": sensor_id, # Päivitetyn anturin tunniste
-            "block": block_name, # Päivitetyn anturin lohkon nimi
-            "status": sensor["status"] # Päivitetyn anturin tila
+            rows = connection.execute(
+                """
+                SELECT id, sensor_id, temperature, timestamp
+                FROM measurements
+                WHERE sensor_id = ?
+                AND timestamp >= ?
+                AND timestamp <= ?
+                ORDER BY timestamp DESC, id DESC
+                """,
+                (sensor_id, start_text, end_text)
+            ).fetchall()
+
+        else:
+
+            # Ilman aikaväliä haetaan 10 uusinta mittausta
+            rows = connection.execute(
+                """
+                SELECT id, sensor_id, temperature, timestamp
+                FROM measurements
+                WHERE sensor_id = ?
+                ORDER BY timestamp DESC, id DESC
+                LIMIT 10
+                """,
+                (sensor_id,)
+            ).fetchall()
+
+        # Muodostetaan mittauslista
+        measurements = []
+
+        for row in rows:
+            measurements.append(dict(row))
+
+        # Palautetaan anturin tiedot ja mittaukset
+        return {
+            "id": sensor["id"],
+            "block": sensor["block"],
+            "status": sensor["status"],
+            "measurements": measurements
         }
 
-    finally: # Suljetaan tietokantayhteys riippumatta siitä, onnistuiko päivitys vai ei
+    finally:
         connection.close()
 
         # Reitti anturin toimintatilan muuttamiseen
